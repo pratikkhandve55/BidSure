@@ -46,17 +46,26 @@ Open the [procurement workspace](http://127.0.0.1:5173/). FastAPI serves the [in
 
 ## PAN and GST PDF verification
 
-The project now includes two backend services. The workspace API runs on port
-8000. The separate PAN/GST extraction API runs on port 8001 and exposes
-`/api/v1/documents/pan/extract` and `/api/v1/documents/gst/extract`. Start both
-services when using the full workspace and PDF verification. The frontend's
-`.env.example` configures the verifier address; copy it to `.env.local` for
-local development. These prototype checks use local OCR, format rules and
-synthetic records; they do not query government registries.
+The PAN/GST OCR pipeline now runs inside the authenticated workspace API on
+port 8000 and writes to the same SQLAlchemy database as accounts and bids. The
+PDF bytes are processed in memory and are not retained. Each attempt stores
+encrypted extracted fields, rule results, user, time and status. Identifier
+lookup uses a keyed digest. Local demo startup seeds fictional trusted PAN and
+GST references; it does not contact government registries.
+
+An identifier absent from the trusted registry becomes a `pending_review`
+candidate. Re-uploading it creates another attempt and leaves the reference
+pending. An officer or administrator must check an independent source and
+approve corrected reference fields before future uploads can return `verified`.
+Review endpoints are available in `/api/docs`:
+
+- `GET /api/v1/verification/records?status=pending_review`
+- `POST /api/v1/verification/records/{record_id}/approve`
+- `POST /api/v1/verification/records/{record_id}/reject`
 
 ### macOS setup and run
 
-From the project root, prepare each Python environment and the frontend once:
+From the project root, prepare the backend and frontend once:
 
 ```sh
 cd backend
@@ -66,18 +75,12 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 deactivate
 
-cd verification-api
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-deactivate
-
-cd ../../frontend
+cd ../frontend
 npm ci
 cp .env.example .env.local
 ```
 
-Run each service in its own Terminal window, from the project root:
+Start the workspace API in one Terminal:
 
 ```sh
 cd backend
@@ -85,19 +88,16 @@ source .venv/bin/activate
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-```sh
-cd backend/verification-api
-source .venv/bin/activate
-python -m uvicorn app.main:app --reload --port 8001
-```
+Start the frontend in another Terminal:
 
 ```sh
 cd frontend
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173/`. The standalone verifier is at
-`http://127.0.0.1:5173/verify`.
+Sign in, then open `http://127.0.0.1:5173/verify`. The first demo startup
+creates a local encryption key under the ignored `.data` directory. Keep that
+key with its database; losing it makes stored verification fields unreadable.
 
 ## Demonstration accounts
 
@@ -135,8 +135,9 @@ The backend loads `backend/.env`. Vite reads `frontend/.env` at startup or build
 | --- | --- |
 | `BIDSURE_MODE` | `demo` provisions fictional records and demonstration logins. `live` starts an independent workspace for real accounts. |
 | `DATABASE_URL` | Set a dedicated PostgreSQL connection URL for deployment. The local default is SQLite inside the selected mode directory. |
-| `BIDSURE_DATA_DIR` | Parent of private files, reports and the local SQLite database. Defaults to `backend/.data`. |
+| `BIDSURE_DATA_DIR` | Parent of private files, reports, database and local demo encryption key. Defaults to `backend/.data`. |
 | `JWT_SECRET` | Required in live mode. Use a long random value. Demo mode creates a local key on first startup. |
+| `VERIFICATION_ENCRYPTION_KEY` | Required in live mode to encrypt stored PAN/GST fields. Generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; keep it in a secret manager and back it up with the database. |
 | `CORS_ORIGINS` | Comma-separated frontend origins permitted to call the API. |
 | `TESSDATA_PREFIX` | Optional directory containing `eng.traineddata`. The default is `.runtime/tessdata` under the workspace. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD`, `PUBLIC_APP_URL` | STARTTLS mail delivery and frontend URL for password resets. Demo mode can show a local reset link for the three demonstration identities. |
@@ -157,8 +158,8 @@ Administrators can promote registered users to officers. A database mode marker 
 | Directory | Contents |
 | --- | --- |
 | `frontend/src` | React/TypeScript screens, central authenticated API client, role routing, charts and forms |
-| `backend/app` | FastAPI routes, Pydantic contracts, SQLAlchemy models, authorization, processing, rule evaluation, reporting and seed generation |
-| `backend/migrations/versions` | Relational schema and external verification log migrations |
+| `backend/app` | FastAPI routes, Pydantic contracts, SQLAlchemy models, authorization, PAN/GST extraction and persistent trusted-reference workflows, processing, rule evaluation, reporting and seed generation |
+| `backend/migrations/versions` | Relational schema, external verification logs, encrypted trusted references and document-attempt migrations |
 | `scripts/ocr` | Isolated Tesseract page worker and independent readback check |
 | `backend/tests`, `frontend/tests` | API integration tests and browser workflows |
 

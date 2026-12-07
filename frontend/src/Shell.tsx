@@ -57,6 +57,7 @@ export const navGroups: {
       ["/bids", "Bid submissions", FileStack],
       ["/documents", "Documents", Files],
       ["/verify", "Verify PAN/GST", ShieldCheck],
+      ["/verification-review", "Document registry review", ShieldCheck, "staff"],
       ["/compliance", "Compliance", FileCheck2],
       ["/decisions", "Review & decisions", ClipboardCheck, "staff"],
     ],

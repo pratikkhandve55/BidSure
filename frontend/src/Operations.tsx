@@ -973,3 +973,214 @@ export function Help() {
     </>
   );
 }
+
+type PendingVerificationRecord = {
+  id: string;
+  document_type: "pan" | "gst";
+  status: string;
+  source: string;
+  fields: Record<string, string | null>;
+  provenance: string;
+  created_at: string;
+  attempts: {
+    id: string;
+    status: string;
+    message: string;
+    checks: Record<string, string>;
+    extractor_version: string;
+    ocr_used: boolean;
+    created_at: string;
+    fields: Record<string, string | null>;
+  }[];
+};
+
+export function VerificationQueue() {
+  const { data } = useApp();
+  const [version, refresh] = useState(0);
+  const { value, error } = useRecord<PendingVerificationRecord[]>(
+    "/verification/records?status=pending_review",
+    version,
+  );
+  return (
+    <>
+      <Head
+        section="Administration"
+        title="PAN/GST reference review"
+        sub="Confirm a candidate against an independent trusted source before adding it to the approved registry."
+      />
+      {data?.mode === "demo" && (
+        <section className="panel inset">
+          <p>
+            Demo reference data is fictional. Approve a candidate only after checking an independent trusted source; approval changes future comparison results.
+          </p>
+        </section>
+      )}
+      {error ? (
+        <Err text={error} />
+      ) : !value ? (
+        <Loading />
+      ) : value.length === 0 ? (
+        <section className="panel inset">
+          <Empty title="No pending document references" />
+        </section>
+      ) : (
+        <div className="stack">
+          {value.map((record) => (
+            <VerificationCandidate
+              key={record.id}
+              record={record}
+              onResolved={() => refresh((n) => n + 1)}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function VerificationCandidate({
+  record,
+  onResolved,
+}: {
+  record: PendingVerificationRecord;
+  onResolved: () => void;
+}) {
+  const [fields, setFields] = useState<Record<string, string>>(
+    Object.fromEntries(
+      Object.entries(record.fields).map(([key, value]) => [key, value || ""]),
+    ),
+  );
+  useEffect(() => {
+    if (record.document_type !== "gst") return;
+    setFields((current) => ({
+      state_code: current.state_code || String(current.gstin || "").slice(0, 2),
+      registration_status: current.registration_status || "",
+      ...current,
+    }));
+  }, [record.document_type, record.id]);
+  const [provenance, setProvenance] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
+
+  async function decide(action: "approve" | "reject") {
+    setError("");
+    setWorking(true);
+    try {
+      await api(
+        `/verification/records/${record.id}/${action}`,
+        "POST",
+        action === "approve" ? { fields, provenance } : { reason },
+      );
+      onResolved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Review action failed.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <section className="panel inset">
+      <div className="panel-heading">
+        <div>
+          <h2>{record.document_type.toUpperCase()} candidate</h2>
+          <p>Candidate {record.id} · {new Date(record.created_at).toLocaleString()}</p>
+        </div>
+        <Badge value="Pending review" />
+      </div>
+      {record.attempts?.map((attempt) => (
+        <details className="help-item" key={attempt.id}>
+          <summary>
+            Attempt {attempt.id} · {new Date(attempt.created_at).toLocaleString()}
+          </summary>
+          <p>{attempt.message}</p>
+          <dl className="kv">
+            {Object.entries(attempt.fields).map(([key, value]) => (
+              <div key={key}>
+                <dt>{key.replaceAll("_", " ")}</dt>
+                <dd>{value || "Not extracted"}</dd>
+              </div>
+            ))}
+            {Object.entries(attempt.checks).map(([key, value]) => (
+              <div key={key}>
+                <dt>{key.replaceAll("_", " ")}</dt>
+                <dd>{value.replaceAll("_", " ")}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ))}
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void decide("approve");
+        }}
+      >
+        <div className="form-grid">
+          {Object.entries(fields).map(([key, value]) => (
+            <label className="field" key={key}>
+              <span>{key.replaceAll("_", " ")}</span>
+              {key === "registration_status" ? (
+                <select
+                  required
+                  value={value}
+                  onChange={(event) =>
+                    setFields((current) => ({ ...current, [key]: event.target.value }))
+                  }
+                >
+                  <option value="">Select confirmed status</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              ) : (
+                <input
+                  value={value}
+                  onChange={(event) =>
+                    setFields((current) => ({ ...current, [key]: event.target.value }))
+                  }
+                />
+              )}
+            </label>
+          ))}
+          <label className="field">
+            <span>Independent source checked and reference</span>
+            <input
+              required
+              minLength={8}
+              maxLength={500}
+              value={provenance}
+              onChange={(event) => setProvenance(event.target.value)}
+              placeholder="Describe the authorized source and reference checked"
+            />
+          </label>
+          <label className="field">
+            <span>Rejection reason, if rejecting</span>
+            <input
+              minLength={5}
+              maxLength={500}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Explain why the candidate should not be trusted"
+            />
+          </label>
+        </div>
+        <Err text={error} />
+        <div className="actions">
+          <button className="btn primary" type="submit" disabled={working || !provenance.trim()}>
+            {working ? "Saving…" : "Approve trusted reference"}
+          </button>
+          <button
+            className="btn"
+            type="button"
+            disabled={working || reason.trim().length < 5}
+            onClick={() => void decide("reject")}
+          >
+            Reject candidate
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

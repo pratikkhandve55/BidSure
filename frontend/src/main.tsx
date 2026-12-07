@@ -24,6 +24,7 @@ import {
   SettingsPage,
   Suppliers,
   Users,
+  VerificationQueue,
 } from "./Operations";
 import { Err, Loading } from "./ui";
 import "./style.css";
@@ -74,17 +75,19 @@ function App() {
     return (
       <div className="fatal">
         <h1>Document verification</h1>
-        <p>
-          The procurement workspace backend is not connected. You can still use
-          the separate PAN/GST verification service.
-        </p>
-        <Link className="btn primary" to="/verify">
-          Verify a PAN or GST PDF
-        </Link>
+        <p>The workspace API is not connected. Start the backend, then retry.</p>
       </div>
     );
   const staff = data.user.role !== "vendor",
     admin = data.user.role === "admin";
+  if (loc.pathname === "/verification-review" && !staff)
+    return (
+      <div className="fatal">
+        <h1>Page unavailable</h1>
+        <p>Document reference review is restricted to procurement staff.</p>
+        <Link className="btn" to="/">Return to dashboard</Link>
+      </div>
+    );
   return (
     <Routes>
       <Route element={<Shell />}>
@@ -108,6 +111,7 @@ function App() {
             <Route path="rules" element={<Rules />} />
             <Route path="sources" element={<Rules sources />} />
             <Route path="audit" element={<Audit />} />
+            <Route path="verification-review" element={<VerificationQueue />} />
           </>
         )}
         {admin && <Route path="users" element={<Users />} />}

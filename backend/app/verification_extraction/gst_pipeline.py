@@ -7,8 +7,8 @@ from difflib import SequenceMatcher
 import pymupdf
 from fastapi import HTTPException
 
-from app.pan_extraction import find_english_tessdata, ocr_region_text_tesseract
-from app.verification_gateway import gst_verification_adapter
+from .pan_extraction import find_english_tessdata, ocr_region_text_tesseract
+from .verification_gateway import gst_verification_adapter
 
 
 EXTRACTOR_VERSION = "gst-extractor-11"
@@ -374,7 +374,7 @@ def _supplemental_gst_table_ocr(page: pymupdf.Page, tessdata: str) -> str:
     return "\n".join(snippets)
 
 
-def process_gst_pdf(contents: bytes) -> dict[str, object]:
+def process_gst_pdf(contents: bytes, *, compare_registry: bool = True) -> dict[str, object]:
     page_texts: list[str] = []
     ocr_used = False
     focused_gstin_text = ""
@@ -495,6 +495,12 @@ def process_gst_pdf(contents: bytes) -> dict[str, object]:
     if result["checks"]["embedded_pan_structure"] == "fail":
         result["status"] = "needs_resubmission" if ocr_used else "format_failed"
         result["message"] = "The PAN segment embedded in the OCR GSTIN candidate could not be read clearly." if ocr_used else "The PAN segment embedded in the GSTIN does not match PAN structure."
+        return result
+
+    if not compare_registry:
+        result["status"] = "manual_review"
+        result["checks"]["synthetic_registry"] = "not_checked"
+        result["message"] = "GSTIN structure passed. Trusted-record comparison is pending."
         return result
 
     record = gst_verification_adapter.lookup_gstin(gstin)
