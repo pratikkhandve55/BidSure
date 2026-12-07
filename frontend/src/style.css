@@ -981,6 +981,70 @@ tbody tr:hover {
   font-size: 14px;
   margin-top: 4px;
 }
+.verification-progress {
+  margin: 18px 0 22px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfbf5;
+}
+.verification-progress h3 {
+  margin: 0 0 14px;
+}
+.verification-progress ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.verification-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+.verification-step-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #fff;
+  background: #66705f;
+}
+.verification-step.complete .verification-step-icon {
+  background: #34734b;
+}
+.verification-step.attention {
+  border-color: #e3c5a3;
+  background: #fffaf3;
+}
+.verification-step.attention .verification-step-icon {
+  background: #a95c31;
+}
+.verification-step-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.verification-step-copy b {
+  text-transform: capitalize;
+}
+.verification-step-copy small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.verification-step-status {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
 .record-line,
 .upload-row {
   display: flex;
