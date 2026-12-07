@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { FileCheck2, Upload } from "lucide-react";
+import { Check, Circle, FileCheck2, LoaderCircle, Upload, X } from "lucide-react";
 import { api, saved } from "./api";
 import { Badge, Err, Head } from "./ui";
 
@@ -15,6 +15,7 @@ export type VerifyResult = {
   checks: Record<string, string>;
   ocr_diagnostics?: Record<string, string | number | boolean>;
   attempt_id?: string;
+  verification_record_status?: string;
 };
 const MAX_BYTES = 5 * 1024 * 1024;
 const RESULT_LABELS: Record<string, string> = {
@@ -45,6 +46,96 @@ function maskedIdentifier(kind: DocumentKind, value: string | null | undefined) 
   return kind === "pan"
     ? `${value.slice(0, 5)}••••${value.slice(-1)}`
     : `${value.slice(0, 2)}•••••••••••${value.slice(-2)}`;
+}
+
+type VerificationStep = {
+  title: string;
+  detail: string;
+  state: "complete" | "attention" | "waiting";
+};
+
+function verificationSteps(result: VerifyResult | null, working: boolean): VerificationStep[] {
+  if (working) {
+    return [
+      { title: "Extract document data", detail: "Reading PDF text and running local OCR…", state: "complete" },
+      { title: "Check document patterns", detail: "Checking PAN/GST structure and document rules…", state: "waiting" },
+      { title: "Compare with trusted database", detail: "Looking up an approved reference and comparing fields…", state: "waiting" },
+    ];
+  }
+  if (!result) return [];
+
+  const checks = result.checks || {};
+  const trusted = checks.trusted_registry;
+  const patternKeys = result.document_type.toLowerCase() === "pan"
+    ? ["pan_shape", "holder_type_code", "serial_range"]
+    : ["gstin_candidate", "gstin_structure", "gstin_checksum", "embedded_pan_structure"];
+  const patternValues = patternKeys.map((key) => checks[key]).filter(Boolean);
+  const patternFailed = patternValues.some((value) => ["fail", "mismatch", "multiple_candidates", "not_found"].includes(value));
+  const patternComplete = patternValues.length === patternKeys.length && !patternValues.includes("not_checked");
+  const patternState = patternFailed ? "attention" : patternComplete ? "complete" : "attention";
+
+  let databaseDetail = "Database comparison did not run because a usable identifier or pattern check was unavailable.";
+  let databaseState: VerificationStep["state"] = "attention";
+  if (trusted === "approved_record_found") {
+    const comparisonChecks = Object.entries(checks).filter(([key]) =>
+      key === "identifier_match" || key.endsWith("_match") || key === "state_code_match" || key === "registration_status",
+    );
+    const mismatches = comparisonChecks.filter(([, value]) => ["mismatch", "inactive"].includes(value));
+    const missing = comparisonChecks.filter(([, value]) => ["not_checked", "not_found"].includes(value));
+    if (mismatches.length) {
+      databaseDetail = "Approved record found; one or more compared fields differ.";
+      databaseState = "attention";
+    } else if (missing.length) {
+      databaseDetail = "Approved record found, but a required extracted field is missing or unreadable.";
+      databaseState = "attention";
+    } else {
+      databaseDetail = "Approved record found and all required extracted fields match.";
+      databaseState = "complete";
+    }
+  } else if (trusted === "pending_review" || trusted === "not_found_pending_review") {
+    databaseDetail = "No approved reference yet. Candidate and attempt were saved for officer review; repeating the upload will remain pending.";
+  } else if (trusted === "rejected") {
+    databaseDetail = "The trusted reference candidate was rejected during review.";
+  }
+
+  const extractionAttention = ["needs_resubmission", "ocr_no_text", "format_failed"].includes(result.status)
+    || Boolean(result.document_type.toLowerCase() === "pan" && checks.name_initial === "not_checked" && checks.trusted_registry === "approved_record_found");
+  const extractionDetail = extractionAttention
+    ? result.message
+    : `Fields extracted using ${result.ocr_used ? "local OCR" : "the PDF text layer"}.`;
+
+  return [
+    { title: "Extract document data", detail: extractionDetail, state: extractionAttention ? "attention" : "complete" },
+    { title: "Check document patterns", detail: patternComplete ? "Required identifier structure checks completed." : "Some pattern checks failed or could not run; see checks below.", state: patternState },
+    { title: "Compare with trusted database", detail: databaseDetail, state: databaseState },
+  ];
+}
+
+function VerificationProgress({ result, working }: { result: VerifyResult | null; working: boolean }) {
+  const steps = verificationSteps(result, working);
+  if (!steps.length) return null;
+  return (
+    <section className="verification-progress" aria-live="polite" aria-label="Verification steps">
+      <h3>{working ? "Verification in progress" : "Verification steps"}</h3>
+      <ol>
+        {steps.map((step, index) => (
+          <li className={`verification-step ${step.state}`} key={step.title}>
+            <span className="verification-step-icon" aria-hidden="true">
+              {working && step.state === "waiting" && index === 2
+                ? <LoaderCircle className="spin" size={18} />
+                : step.state === "complete" ? <Check size={18} />
+                  : step.state === "attention" ? <X size={18} /> : <Circle size={18} />}
+            </span>
+            <span className="verification-step-copy">
+              <b>Step {index + 1}: {step.title}</b>
+              <small>{step.detail}</small>
+            </span>
+            {working && step.state === "waiting" && index === 2 && <span className="verification-step-status">Checking…</span>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }
 
 export default function VerifyDocument() {
@@ -129,6 +220,7 @@ export default function VerifyDocument() {
             {file && <small>{file.name} · {(file.size / 1024).toFixed(0)} KB</small>}
           </div>
           <Err text={error} />
+          {working && <VerificationProgress result={null} working />}
         </form>
       </section>
 
