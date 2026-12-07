@@ -3,7 +3,7 @@
 import pymupdf
 from fastapi import HTTPException
 
-from app.pan_extraction import (
+from .pan_extraction import (
     EXTRACTOR_VERSION,
     PAN_PATTERN,
     build_ocr_diagnostics,
@@ -18,10 +18,10 @@ from app.pan_extraction import (
     ocr_region_text_tesseract,
     validate_pan_rules,
 )
-from app.verification_gateway import pan_verification_adapter
+from .verification_gateway import pan_verification_adapter
 
 
-def process_pan_pdf(contents: bytes) -> dict[str, object]:
+def process_pan_pdf(contents: bytes, *, compare_registry: bool = True) -> dict[str, object]:
     ocr_used = False
     targeted_name_ocr_used = False
     targeted_date_ocr_used = False
@@ -182,6 +182,10 @@ def process_pan_pdf(contents: bytes) -> dict[str, object]:
         elif name_ocr_conflict:
             status = "needs_resubmission"
             message = "OCR did not produce one clear holder name consistent with the PAN name-initial rule. Upload a clearer scan before name/database verification."
+        elif not compare_registry:
+            status = "manual_review"
+            checks["mock_registry"] = "not_checked"
+            message = "PAN structure passed. Trusted-record comparison is pending."
         else:
             record = pan_verification_adapter.lookup_pan(pan_number)
             if record is None:

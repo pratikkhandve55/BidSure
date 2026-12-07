@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from app.mock_registry import find_gst_record, find_pan_record
+from .mock_registry import find_gst_record, find_pan_record
 
 
 class PanVerificationAdapter(Protocol):

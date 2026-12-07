@@ -25,7 +25,7 @@ import { useApp } from "./context";
 import { api } from "./api";
 export function Badge({ value }: { value: string }) {
   const tone =
-    /^(approved|compliant|completed|published|low|operational|read)$/i.test(
+    /^(approved|compliant|completed|published|verified|low|operational|read)$/i.test(
       value,
     )
       ? "green"

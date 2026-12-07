@@ -14,3 +14,4 @@ tesserocr==2.13.0; sys_platform == "win32"
 reportlab>=4.2,<5
 httpx>=0.28,<1
 pytest>=8,<10
+cryptography>=42,<48

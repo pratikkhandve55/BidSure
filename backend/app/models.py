@@ -222,3 +222,43 @@ class RegistryCheck(Base):
     disposition = txt()
     attempted = Column(Boolean, nullable=False)
     created_at = stamp()
+
+
+class VerifiedDocumentRecord(Base):
+    """Trusted reference or unapproved candidate for one PAN/GST identifier."""
+
+    __tablename__ = "verified_document_registry"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_type", "identifier_digest", name="uq_verified_doc_identity"
+        ),
+    )
+    id = pk("VREG")
+    document_type = Column(String(8), nullable=False, index=True)
+    identifier_digest = Column(String(64), nullable=False)
+    status = Column(String(24), nullable=False, default="pending_review", index=True)
+    source = Column(String(32), nullable=False)
+    encrypted_fields = Column(Text, nullable=False)
+    provenance = txt()
+    created_by = fk("users", True)
+    approved_by = fk("users", True)
+    created_at = stamp()
+    approved_at = Column(DateTime)
+
+
+class VerificationAttempt(Base):
+    """Append-only record of each PAN/GST PDF extraction attempt."""
+
+    __tablename__ = "document_verification_attempts"
+    id = pk("VAT")
+    registry_id = fk("verified_document_registry", True)
+    uploaded_by = fk("users")
+    document_type = Column(String(8), nullable=False, index=True)
+    identifier_digest = Column(String(64), index=True)
+    encrypted_fields = Column(Text, nullable=False)
+    checks = obj()
+    status = Column(String(32), nullable=False, index=True)
+    message = txt()
+    extractor_version = txt()
+    ocr_used = Column(Boolean, nullable=False, default=False)
+    created_at = stamp()

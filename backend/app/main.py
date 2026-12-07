@@ -7,20 +7,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from . import admin, auth, procurement, readside, reports
+from . import admin, auth, document_verification, procurement, readside, reports
 from . import verification
 from .db import MODE, ROOT, Session, now
 from .models import Document, Job
 from .seed import seed
+from .document_verification import seed_and_prepare
+from .verification_crypto import ensure_encryption_ready
 from .rules import evaluate
 from .models import Bid
 
 
 @asynccontextmanager
 async def lifespan(app):
+    ensure_encryption_ready()
     command.upgrade(MigrationConfig(str(ROOT / "alembic.ini")), "head")
     with Session() as db:
         seed(db)
+        seed_and_prepare(db)
         for job in db.scalars(
             select(Job).where(Job.state.in_(["Queued", "Extracting"]))
         ):
@@ -76,6 +80,8 @@ def health():
         ),
     }
 
+
+app.include_router(document_verification.router, prefix="/api/v1")
 
 for module in [auth, admin, procurement, reports, readside]:
     app.include_router(module.router, prefix="/api/v1")
